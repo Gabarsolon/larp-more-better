@@ -12,7 +12,8 @@
 //! `_SATURATION`, `_HIGHLIGHT_SATURATION`, `_BLOWOUT`, `_FLARE`,
 //! `_HUE_CORRECTION`, `_GRADE_STRENGTH`, `_VIGNETTE`; for `renodx`, RenoDX's own RenoDRT: `_WHITE_CLIP`,
 //! `_GAMMA_CORRECTION` (none, 2.2, 2.4), `_HUE_PROCESSOR` (oklab, ictcp, dtucs), `_PER_CHANNEL`), and the scene's paper
-//! white `LARP_HDR_GAME_NITS` (203; the HUD's is `LARP_HDR_PAPER_WHITE`). They change
+//! white `LARP_HDR_GAME_NITS` (203; the HUD's is `LARP_HDR_PAPER_WHITE`, which the F10
+//! menu's paper white moves with it, see [`hud_paper_white`]). They change
 //! at any time ([`set`], the F10 menu); the shaders read them at their next
 //! draw. Only where the game draws in HDR do they do anything: the shaders
 //! test its HDR flag. `LARP_VIGNETTE=0` starts the screen vignette at zero
@@ -390,8 +391,19 @@ pub fn set(field: Field, value: f32) {
             put(Field::Vignette, clamped);
             put(Field::VignetteOverride, f32::from((clamped - 1.0).abs() > 0.001 || vignette_off()));
         }
+        Field::GameNits => {
+            put(field, value);
+            crate::hdr::set_paper_white(value);
+        }
         _ => put(field, value),
     }
+}
+
+/// What the HUD's paper white does when the scene's paper white (`Field::GameNits`) is
+/// asked for `value` (the F10 menu's one paper white): `Some(Some(nits))` follows it,
+/// `Some(None)` goes back to the start's, `None` for any other field.
+fn hud_paper_white(field: usize, value: Option<f32>) -> Option<Option<f32>> {
+    (field == Field::GameNits as usize).then_some(value)
 }
 
 /// The F10 menu's setting `field` ([`Field`]'s number): `value`, or the
@@ -416,6 +428,9 @@ pub fn ask(field: u8, value: Option<f64>) {
         if i == Field::Vignette as usize {
             VALUES[Field::VignetteOverride as usize]
                 .store(DEFAULTS[Field::VignetteOverride as usize].load(Relaxed), Relaxed);
+        }
+        if hud_paper_white(i, None).is_some() {
+            crate::hdr::clear_paper_white();
         }
         return;
     };
@@ -442,6 +457,9 @@ pub fn ask(field: u8, value: Option<f64>) {
         return;
     }
     VALUES[i].store(v.to_bits(), Relaxed);
+    if let Some(Some(nits)) = hud_paper_white(i, Some(v)) {
+        crate::hdr::set_paper_white(nits);
+    }
 }
 
 /// For the F10 menu: whether the tone mapping runs in this run, and with what.
@@ -543,6 +561,14 @@ pub(crate) static DRAWS: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_scene_paper_white_moves_the_huds() {
+        assert_eq!(hud_paper_white(Field::GameNits as usize, Some(250.0)), Some(Some(250.0)));
+        assert_eq!(hud_paper_white(Field::GameNits as usize, None), Some(None));
+        assert_eq!(hud_paper_white(Field::PeakNits as usize, Some(250.0)), None);
+        assert_eq!(hud_paper_white(Field::Exposure as usize, None), None);
+    }
 
     #[test]
     fn the_dwords_in_the_shaders_order() {

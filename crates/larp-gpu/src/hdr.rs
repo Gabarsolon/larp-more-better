@@ -138,6 +138,11 @@ pub fn set_paper_white(nits: f32) {
     }
 }
 
+/// Puts the HUD's paper white back to the start's (`LARP_HDR_PAPER_WHITE`, else 150).
+pub fn clear_paper_white() {
+    PAPER_WHITE_SET.store(0, Ordering::Relaxed);
+}
+
 /// Sentinel for `PEAK_NITS_SET` when the user explicitly clears peak nits back to auto/EDID.
 const PEAK_NITS_AUTO: u32 = u32::MAX;
 static PEAK_NITS_SET: AtomicU32 = AtomicU32::new(0);
